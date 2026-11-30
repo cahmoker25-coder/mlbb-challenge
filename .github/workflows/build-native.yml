@@ -33,11 +33,19 @@ jobs:
         run: |
           D=app-src/app/src/main/assets/heroes
           mkdir -p $D
-          CONV=$(command -v magick || command -v convert)
-          echo "Konverter: $CONV"
+          CONV=$(command -v magick || command -v convert || true)
+          if [ -z "$CONV" ]; then
+            sudo apt-get update -qq || true
+            sudo apt-get install -y -qq imagemagick webp || true
+            CONV=$(command -v magick || command -v convert || true)
+          fi
+          echo "Konverter: ${CONV:-tidak ada, gambar disalin apa adanya}"
+          shopt -s nullglob
           for f in ./*.png; do
             n=$(basename "$f" .png)
-            if "$CONV" "$f" -strip -resize '1024x1024>' -quality 85 "$D/$n.webp" 2>/dev/null; then
+            if [ -z "$CONV" ]; then
+              cp "$f" "$D/$n.png"
+            elif "$CONV" "$f" -strip -resize '1024x1024>' -quality 85 "$D/$n.webp" 2>/dev/null; then
               :
             elif "$CONV" "$f" -strip -resize '1024x1024>' "$D/$n.png" 2>/dev/null; then
               :
