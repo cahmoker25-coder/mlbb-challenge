@@ -1,3 +1,4 @@
+
 name: Build APK Native
 
 on:
@@ -5,72 +6,168 @@ on:
   push:
     paths:
       - 'native-project.zip'
+      - '.github/workflows/**'
 
 jobs:
   build:
     runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
 
-      - uses: actions/setup-java@v4
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
       - name: Terima lisensi SDK
-        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
 
-      - uses: gradle/actions/setup-gradle@v3
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v3
         with:
           gradle-version: '8.5'
 
       - name: Ekstrak proyek
+        shell: bash
         run: |
-          mkdir app-src
+          set -euo pipefail
+
+          mkdir -p app-src
+
+          if [ ! -f native-project.zip ]; then
+            echo "::error::File native-project.zip tidak ditemukan!"
+            exit 1
+          fi
+
           unzip -q native-project.zip -d app-src
 
-      - name: Salin dan kecilkan gambar hero + logo rank
-        run: |
-          D=app-src/app/src/main/assets/heroes
-          mkdir -p $D
-          CONV=$(command -v magick || command -v convert || true)
-          if [ -z "$CONV" ]; then
-            sudo apt-get update -qq || true
-            sudo apt-get install -y -qq imagemagick webp || true
-            CONV=$(command -v magick || command -v convert || true)
+          if [ ! -d app-src/app ]; then
+            echo "::error::Folder app tidak ditemukan setelah ekstraksi!"
+            find app-src -maxdepth 3 -type d
+            exit 1
           fi
-          echo "Konverter: ${CONV:-tidak ada, gambar disalin apa adanya}"
-          shopt -s nullglob
-          for f in ./*.png; do
-            n=$(basename "$f" .png)
-            if [ -z "$CONV" ]; then
-              cp "$f" "$D/$n.png"
-            elif "$CONV" "$f" -strip -resize '1024x1024>' -quality 85 "$D/$n.webp" 2>/dev/null; then
-              :
-            elif "$CONV" "$f" -strip -resize '1024x1024>' "$D/$n.png" 2>/dev/null; then
-              :
+
+          echo "Proyek berhasil diekstrak."
+
+      - name: Salin dan kecilkan gambar hero + logo rank
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+
+          D="app-src/app/src/main/assets/heroes"
+          mkdir -p "$D"
+
+          echo "Memeriksa ImageMagick..."
+
+          CONV="$(command -v magick || command -v convert || true)"
+
+          if [ -z "$CONV" ]; then
+            echo "ImageMagick belum tersedia. Menginstal..."
+
+            sudo apt-get update -qq
+            sudo apt-get install -y imagemagick
+
+            CONV="$(command -v magick || command -v convert || true)"
+          fi
+
+          if [ -z "$CONV" ]; then
+            echo "::warning::ImageMagick tidak tersedia. PNG akan disalin tanpa konversi."
+          else
+            echo "Konverter ditemukan: $CONV"
+            "$CONV" -version | head -1 || true
+          fi
+
+          shopt -s nullglob nocaseglob
+
+          FILES=(./*.png)
+
+          if [ ${#FILES[@]} -eq 0 ]; then
+            echo "::warning::Tidak ada file PNG di direktori utama repository."
+          fi
+
+          SUCCESS=0
+          FALLBACK=0
+          FAILED=0
+
+          for f in "${FILES[@]}"; do
+            NAME="$(basename "$f")"
+            BASE="${NAME%.*}"
+
+            echo "Memproses: $NAME"
+
+            if [ -n "$CONV" ] && \
+              "$CONV" "$f" \
+              -strip \
+              -resize '1024x1024>' \
+              -quality 85 \
+              "$D/$BASE.webp" 2>/dev/null; then
+
+              echo "Berhasil dikonversi: $BASE.webp"
+              SUCCESS=$((SUCCESS + 1))
+
             else
-              cp "$f" "$D/$n.png"
+              echo "Konversi gagal, mencoba menyalin PNG asli..."
+
+              if cp "$f" "$D/$NAME"; then
+                echo "PNG berhasil disalin: $NAME"
+                FALLBACK=$((FALLBACK + 1))
+              else
+                echo "::warning::Gagal menyalin $NAME"
+                FAILED=$((FAILED + 1))
+              fi
             fi
           done
-          echo "Jumlah gambar: $(ls $D | wc -l)"
-          echo "Ukuran folder gambar: $(du -sh $D | cut -f1)"
+
+          echo ""
+          echo "========== HASIL PEMROSESAN GAMBAR =========="
+          echo "Berhasil WebP : $SUCCESS"
+          echo "Fallback PNG  : $FALLBACK"
+          echo "Gagal         : $FAILED"
+          echo "Total file    : $(find "$D" -maxdepth 1 -type f | wc -l)"
+          echo "Ukuran folder : $(du -sh "$D" | cut -f1)"
+          echo "=============================================="
+
+          if [ "$FAILED" -gt 0 ]; then
+            echo "::warning::$FAILED gambar gagal diproses."
+          fi
 
       - name: Build APK native
+        shell: bash
         working-directory: app-src
         run: |
           set +e
-          gradle --no-daemon assembleRelease > build.log 2>&1
-          code=$?
-          if [ $code -ne 0 ]; then
-            echo "=========== DAFTAR ERROR (salin bagian ini) ==========="
-            grep -E "^e: " build.log | sed 's#file:///home/runner/work/[^/]*/[^/]*/app-src/##' | head -40
-            echo "========================================================"
+
+          gradle --no-daemon --stacktrace assembleRelease > build.log 2>&1
+
+          CODE=$?
+
+          if [ "$CODE" -ne 0 ]; then
+            echo ""
+            echo "========== ERROR KOMPILASI =========="
+
+            grep -E "^e: |^FAILURE:|What went wrong:|Execution failed|Could not resolve|SDK location" build.log | head -60 || true
+
+            echo ""
+            echo "========== LOG TERAKHIR =========="
+
+            tail -80 build.log
+
+            echo "===================================="
+          else
+            echo "BUILD APK BERHASIL!"
           fi
-          exit $code
+
+          exit "$CODE"
 
       - name: Simpan APK
+        if: success()
         uses: actions/upload-artifact@v4
         with:
           name: APK-owner-native
           path: app-src/app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
+          retention-days: 30
