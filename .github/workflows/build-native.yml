@@ -37,7 +37,16 @@ jobs:
 
       - name: Build APK native
         working-directory: app-src
-        run: gradle --no-daemon assembleRelease
+        run: |
+          set +e
+          gradle --no-daemon assembleRelease > build.log 2>&1
+          code=$?
+          if [ $code -ne 0 ]; then
+            echo "=========== DAFTAR ERROR (salin bagian ini) ==========="
+            grep -E "^e: " build.log | sed 's#file:///home/runner/work/[^/]*/[^/]*/app-src/##' | head -40
+            echo "========================================================"
+          fi
+          exit $code
 
       - name: Simpan APK
         uses: actions/upload-artifact@v4
