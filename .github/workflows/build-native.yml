@@ -1,3 +1,4 @@
+
 name: Build APK Native
 
 on:
@@ -5,10 +6,12 @@ on:
   push:
     paths:
       - 'native-project.zip'
+      - '.github/workflows/build-native.yml'
 
 jobs:
   build:
     runs-on: ubuntu-latest
+
     steps:
       - uses: actions/checkout@v4
 
@@ -18,7 +21,8 @@ jobs:
           java-version: '17'
 
       - name: Terima lisensi SDK
-        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
 
       - uses: gradle/actions/setup-gradle@v3
         with:
@@ -26,39 +30,85 @@ jobs:
 
       - name: Ekstrak proyek
         run: |
-          mkdir app-src
+          mkdir -p app-src
           unzip -q native-project.zip -d app-src
 
-      - name: Salin dan kecilkan gambar hero + logo rank
+      - name: Siapkan ImageMagick
         run: |
-          D=app-src/app/src/main/assets/heroes
-          mkdir -p $D
+          sudo apt-get update
+          sudo apt-get install -y imagemagick
+
+          echo "ImageMagick:"
+          command -v magick || command -v convert
+
+      - name: Salin dan kecilkan gambar hero + logo rank
+        shell: bash
+        run: |
+          set -e
+
+          D="app-src/app/src/main/assets/heroes"
+          mkdir -p "$D"
+
           CONV=$(command -v magick || command -v convert)
+
           echo "Konverter: $CONV"
-          for f in ./*.png; do
+
+          shopt -s nullglob
+          FILES=(./*.png)
+
+          if [ ${#FILES[@]} -eq 0 ]; then
+            echo "ERROR: Tidak ditemukan PNG di root repository!"
+            exit 1
+          fi
+
+          echo "Jumlah gambar sumber: ${#FILES[@]}"
+
+          SUCCESS=0
+          FAILED=0
+
+          for f in "${FILES[@]}"; do
             n=$(basename "$f" .png)
+
             if "$CONV" "$f" -strip -resize '1024x1024>' -quality 85 "$D/$n.webp" 2>/dev/null; then
-              :
-            elif "$CONV" "$f" -strip -resize '1024x1024>' "$D/$n.png" 2>/dev/null; then
-              :
+              echo "WEBP: $n"
+              SUCCESS=$((SUCCESS + 1))
             else
+              echo "Fallback PNG: $n"
               cp "$f" "$D/$n.png"
+              FAILED=$((FAILED + 1))
             fi
           done
-          echo "Jumlah gambar: $(ls $D | wc -l)"
-          echo "Ukuran folder gambar: $(du -sh $D | cut -f1)"
+
+          echo "================================"
+          echo "Berhasil WebP: $SUCCESS"
+          echo "Fallback PNG: $FAILED"
+          echo "Total gambar: $(find "$D" -maxdepth 1 -type f | wc -l)"
+          echo "Ukuran folder gambar:"
+          du -sh "$D"
+          echo "================================"
 
       - name: Build APK native
         working-directory: app-src
+        shell: bash
         run: |
           set +e
+
           gradle --no-daemon assembleRelease > build.log 2>&1
           code=$?
+
           if [ $code -ne 0 ]; then
             echo "=========== DAFTAR ERROR (salin bagian ini) ==========="
-            grep -E "^e: " build.log | sed 's#file:///home/runner/work/[^/]*/[^/]*/app-src/##' | head -40
+
+            grep -E "^e: " build.log | \
+              sed 's#file:///home/runner/work/[^/]*/[^/]*/app-src/##' | \
+              head -40
+
             echo "========================================================"
+
+            echo "Log build bagian akhir:"
+            tail -40 build.log
           fi
+
           exit $code
 
       - name: Simpan APK
@@ -66,3 +116,4 @@ jobs:
         with:
           name: APK-owner-native
           path: app-src/app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
