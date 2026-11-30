@@ -29,11 +29,24 @@ jobs:
           mkdir app-src
           unzip -q native-project.zip -d app-src
 
-      - name: Salin gambar hero (PNG) ke dalam aplikasi
+      - name: Salin dan kecilkan gambar hero + logo rank
         run: |
-          mkdir -p app-src/app/src/main/assets/heroes
-          find . -maxdepth 1 -name '*.png' -exec cp {} app-src/app/src/main/assets/heroes/ \;
-          echo "Jumlah gambar hero: $(ls app-src/app/src/main/assets/heroes | wc -l)"
+          D=app-src/app/src/main/assets/heroes
+          mkdir -p $D
+          CONV=$(command -v magick || command -v convert)
+          echo "Konverter: $CONV"
+          for f in ./*.png; do
+            n=$(basename "$f" .png)
+            if "$CONV" "$f" -strip -resize '1024x1024>' -quality 85 "$D/$n.webp" 2>/dev/null; then
+              :
+            elif "$CONV" "$f" -strip -resize '1024x1024>' "$D/$n.png" 2>/dev/null; then
+              :
+            else
+              cp "$f" "$D/$n.png"
+            fi
+          done
+          echo "Jumlah gambar: $(ls $D | wc -l)"
+          echo "Ukuran folder gambar: $(du -sh $D | cut -f1)"
 
       - name: Build APK native
         working-directory: app-src
