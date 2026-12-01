@@ -29,11 +29,35 @@ jobs:
           mkdir app-src
           unzip -q native-project.zip -d app-src
 
-      - name: Salin gambar hero + logo rank (tanpa kompres)
+      - name: Salin gambar hero + logo rank (perkecil biar APK ringan)
         run: |
           D=app-src/app/src/main/assets/heroes
           mkdir -p $D
-          cp ./*.png $D/ || true
+          echo "Ukuran asli: $(du -ch ./*.png | tail -1 | cut -f1)"
+          pip install --quiet pillow || true
+          python3 - "$D" <<'PY'
+          import sys, glob, os, shutil
+          D = sys.argv[1]
+          MAXS = 800
+          try:
+              from PIL import Image
+          except Exception:
+              Image = None
+          for f in sorted(glob.glob("*.png")):
+              out = os.path.join(D, os.path.basename(f))
+              try:
+                  im = Image.open(f)
+                  im.load()
+                  if max(im.size) > MAXS:
+                      s = MAXS / max(im.size)
+                      im = im.resize((max(1, round(im.size[0] * s)), max(1, round(im.size[1] * s))), Image.LANCZOS)
+                  if im.mode not in ("RGBA", "RGB", "P", "L", "LA"):
+                      im = im.convert("RGBA")
+                  im.save(out, optimize=True)
+              except Exception as e:
+                  print("lewati kompres", f, e)
+                  shutil.copy(f, out)
+          PY
           echo "Jumlah gambar: $(ls $D | wc -l)"
           echo "Ukuran folder gambar: $(du -sh $D | cut -f1)"
 
@@ -55,3 +79,4 @@ jobs:
         with:
           name: APK-owner-native
           path: app-src/app/build/outputs/apk/release/*.apk
+          
