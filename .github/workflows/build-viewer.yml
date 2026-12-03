@@ -1,4 +1,4 @@
-name: Build Viewer Challenge
+name: Build Kirim Challenge
 on:
   workflow_dispatch:
   push:
@@ -19,12 +19,12 @@ jobs:
       - name: Siapkan proyek
         run: |
           unzip -o viewer-project.zip -d app-src
-          flutter create --platforms=android --org com.sender --project-name viewer scaffold
+          flutter create --platforms=android --org com.kirim --project-name challenge scaffold
           cp -r scaffold/android app-src/android
           M=app-src/android/app/src/main/AndroidManifest.xml
           sed -i 's#<application#<uses-permission android:name="android.permission.INTERNET"/>\n    <application#' $M
           sed -i 's#<queries>#<queries>\n        <intent><action android:name="android.intent.action.VIEW"/><data android:scheme="https"/></intent>#' $M
-          sed -i 's#android:label="[^"]*"#android:label="Viewer Challenge"#' $M
+          sed -i 's#android:label="[^"]*"#android:label="Kirim Challenge"#' $M
       - name: Icon + gambar hero/rank
         run: |
           pip install Pillow >/dev/null 2>&1 || true
