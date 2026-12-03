@@ -39,6 +39,19 @@ jobs:
               os.makedirs(f'{base}/mipmap-{d}',exist_ok=True)
               ic.resize((sz,sz)).save(f'{base}/mipmap-{d}/ic_launcher.png')
           PY
+      - name: Paksa plugin pakai SDK 36
+        run: |
+          mkdir -p ~/.gradle/init.d
+          cat > ~/.gradle/init.d/sdk36.gradle <<'EOF'
+          allprojects {
+            afterEvaluate { p ->
+              def a = p.extensions.findByName('android')
+              if (a != null && p.plugins.hasPlugin('com.android.library')) {
+                try { a.compileSdkVersion(36) } catch (Throwable t) { println "sdk36 skip: " + p.name }
+              }
+            }
+          }
+          EOF
       - name: Build APK
         working-directory: app-src
         run: |
@@ -46,7 +59,7 @@ jobs:
           set +e
           flutter build apk --release --target-platform android-arm64 2>&1 | tee build.log
           st=${PIPESTATUS[0]}
-          if [ $st -ne 0 ]; then echo "=== DAFTAR ERROR ==="; grep -nE "Error|error:|lib/.*dart|wrong|FAILURE|Execution failed|Caused by|e: |Manifest|minSdk|requires" build.log | head -60; echo "=== 80 BARIS TERAKHIR ==="; tail -80 build.log; exit 1; fi
+          if [ $st -ne 0 ]; then echo "=== DAFTAR ERROR ==="; grep -nE "Error|error:|lib/.*dart|wrong|FAILURE|Execution failed|Caused by|e: |Manifest|minSdk|requires" build.log | head -60; echo "=== 80 BARIS TERAKHIR ==="; tr "\r" "\n" < build.log | grep -vE "^\[|Unzipping|Downloading" | tail -80; exit 1; fi
       - uses: actions/upload-artifact@v4
         with:
           name: APK-SubtitleSync
