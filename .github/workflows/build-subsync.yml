@@ -24,6 +24,7 @@ jobs:
           M=app-src/android/app/src/main/AndroidManifest.xml
           sed -i 's#android:label="[^"]*"#android:label="Subtitle Sync"#' $M
           sed -i 's#<application#<uses-permission android:name="android.permission.RECORD_AUDIO"/>\n    <application#' $M
+          sed -i 's#<application#<uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE"/>\n    <application#' $M
           for G in app-src/android/app/build.gradle app-src/android/app/build.gradle.kts; do
             [ -f "$G" ] && sed -i 's/flutter\.minSdkVersion/24/; s/minSdkVersion flutter.minSdkVersion/minSdkVersion 24/' "$G" || true
           done
